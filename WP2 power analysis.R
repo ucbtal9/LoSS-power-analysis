@@ -22,19 +22,22 @@ library(performance)
 library(DHARMa)
 library(patchwork)
 library(picante)
+library(ape)
+library(phytools)
+library(caper)
 
 #Import study taxa tree
 tree <- read.nexus("LOTSS_tree.nex")
 data <- read.csv("Study taxa.csv", stringsAsFactors = FALSE)
 
 # Keep only taxa present in tree
-study_taxa <- data %>%
+tree_taxa <- data %>%
   filter(
     Species %in% tree$tip.label
   )
 
 # Prune to only those who will have biomechanical data
-study_taxa <- study_taxa %>%
+study_taxa <- tree_taxa %>%
   filter(!is.na(Site))
 
 # Keep field taxa only for the main field sampling analysis
@@ -1729,20 +1732,9 @@ integrated_design_summary <- bind_rows(
   loss_results
   
 ) %>%
-  select(
-    Scenario,
-    Lost_site,
-    Sites,
-    Number_sites,
-    Species_total,
-    Mini_species,
-    Mini_families,
-    Mini_genera,
-    Faith_PD,
-    MPD,
-    Mean_Difficulty,
-    Total_Difficulty
-  )
+  select(Scenario,Lost_site,Sites,Number_sites,Species_total,
+    Mini_species,Mini_families,Mini_genera,Faith_PD,MPD,
+    Mean_Difficulty,Total_Difficulty)
 
 print(integrated_design_summary)
 
@@ -1751,5 +1743,268 @@ write.csv(
   "Integrated_field_design_contingency_analysis.csv",
   row.names=FALSE
 )
+
+
+
+#-------------------------------------------------------------------------------
+# Section 4 - Calculating number of miniaturisation events
+#-------------------------------------------------------------------------------
+# Apply to all 56 species (data), or just the field taxa (study_taxa / comparative_taxa)
+svl <- setNames(data$SVL, data$Species)
+
+# Keep only species present in tree
+tree2 <- tree # to run with just the field taxa, replace with study_tree / literature_tree
+svl <- svl[tree2$tip.label]
+tree2$edge.length[tree2$edge.length < 1e-6] <- 1e-6
+
+# Reconstruct ancestral continuous SVL to visualise body-size evolution
+# under Brownian motion
+anc <- fastAnc(tree2, svl)
+all_svl <- c(svl, anc)
+tip_states <- ifelse(svl <= 20, "Mini", "Non-Mini")
+node_states <- ifelse(anc <= 20, "Mini", "Non-Mini")
+states <- c(tip_states, node_states)
+names(states) <- as.character(1:(Ntip(tree2) + tree2$Nnode))
+
+
+# Miniaturisation events
+events <- data.frame(edge = integer(),parent = integer(),child = integer())
+for(i in 1:nrow(tree2$edge)){
+  parent <- as.character(tree2$edge[i,1])
+  child  <- as.character(tree2$edge[i,2])
+  if(states[parent] == "Non-Mini" &&
+     states[child]  == "Mini"){
+    events <- rbind(events,
+      data.frame(
+        edge = i,
+        parent = as.numeric(parent),
+        child = as.numeric(child)
+      )
+    )
+  }
+}
+
+# Secondary size increases
+expansion_events <- data.frame(edge = integer(),parent = integer(),child = integer())
+for(i in 1:nrow(tree2$edge)){
+  parent <- as.character(tree2$edge[i,1])
+  child  <- as.character(tree2$edge[i,2])
+  if(states[parent] == "Mini" &&
+     states[child]  == "Non-Mini"){
+    expansion_events <- rbind(
+      expansion_events,
+      data.frame(
+        edge = i,
+        parent = as.numeric(parent),
+        child = as.numeric(child)
+      )
+    )
+  }
+}
+
+# Plot tree
+cMap <- contMap(tree2, svl)
+plot(cMap, fsize = 0.6, lwd = 3)
+
+# Miniaturisation events
+#cols <- c(Extremely_Miniaturised = "red",Highly_Miniaturised = "orange",Miniaturised = "gold")
+#thresholds <- c(  Extremely_Miniaturised = 12,  Highly_Miniaturised = 16,  Miniaturised = 20)
+#origin_edges <- list()
+
+edgelabels(pch = 21, bg = "red",col = "black",edge = events$edge,
+  cex = 1.5)
+# Secondary increases in size
+edgelabels(pch = 21,bg = "blue",col = "black",edge = expansion_events$edge,
+  cex = 1.5)
+
+ 
+
+
+# Consider the different thresholds
+thresholds <- c(Extremely_Miniaturised = 12,Highly_Miniaturised = 16,
+                Very_Miniaturised = 18, Miniaturised = 20,Small = 24)
+
+results <- data.frame(Category = character(),
+  Threshold = numeric(),
+  Origins = numeric(),
+  Reversals = numeric(),
+  stringsAsFactors = FALSE
+)
+
+for(cat in names(thresholds)){
+  thresh <- thresholds[cat]
+  tip_states  <- ifelse(svl <= thresh,
+                        "Mini",
+                        "Non-Mini")
+  node_states <- ifelse(anc <= thresh,
+                        "Mini",
+                        "Non-Mini")
+  states <- c(tip_states, node_states)
+  names(states) <- as.character(1:(Ntip(tree2) + tree2$Nnode))
+  
+  origins <- 0
+  reversals <- 0
+  
+  for(i in 1:nrow(tree2$edge)){
+    
+    parent <- as.character(tree2$edge[i,1])
+    child  <- as.character(tree2$edge[i,2])
+    
+    if(states[parent] == "Non-Mini" &&
+       states[child]  == "Mini"){
+      origins <- origins + 1
+    }
+    
+    if(states[parent] == "Mini" &&
+       states[child]  == "Non-Mini"){
+      reversals <- reversals + 1
+    }
+  }
+  
+  results <- rbind(results,data.frame(
+    Category = cat,Threshold = thresh,Origins = origins,Reversals = reversals)
+  )
+}
+
+results
+
+
+
+
+# reversal being any increase in mini category
+state_order <- c("Extremely_Miniaturised" = 1,
+  "Highly_Miniaturised"    = 2,
+  "Miniaturised"           = 3,
+  "Small"                  = 4,
+  "Non-mini"               = 5
+)
+classify_svl <- function(x){
+  if(x <= 12) return("Extremely_Miniaturised")
+  if(x <= 16) return("Highly_Miniaturised")
+  if(x <= 20) return("Miniaturised")
+  if(x <= 24) return("Small")
+  return("Non-mini")
+}
+
+all_cat <- sapply(c(svl, anc), classify_svl)
+names(all_cat) <- as.character(
+  1:(Ntip(tree2) + tree2$Nnode)
+)
+
+expansion_events <- data.frame()
+
+for(i in 1:nrow(tree2$edge)){
+  
+  parent <- as.character(tree2$edge[i,1])
+  child  <- as.character(tree2$edge[i,2])
+  
+  parent_rank <- state_order[all_cat[parent]]
+  child_rank  <- state_order[all_cat[child]]
+  
+  if(child_rank > parent_rank){
+    expansion_events <- rbind(
+      expansion_events,
+      data.frame(
+        edge=i,
+        parent=parent,
+        child=child,
+        from=all_cat[parent],
+        to=all_cat[child]
+      )
+    )
+  }
+}
+
+# account for uncertainty using Stochastic character mapping
+table(tip_states)
+
+set.seed(123)
+
+sim_maps <- make.simmap(tree2,tip_states,model = "ER",
+  nsim = 100,message = FALSE)
+
+# Summarise reconstructed transitions
+map_summary <- describe.simmap(sim_maps,plot = FALSE)
+print(map_summary$count)
+
+# Extract independent miniaturisation events
+event_counts <- map_summary$count[, "Non-Mini,Mini"]
+
+# Summarise inferred number of events
+quantile(
+  event_counts,
+  probs = c(0.025, 0.5, 0.975),
+  na.rm = TRUE
+)
+
+# Proportion of simulations recovering 18 events
+mean(event_counts == 18, na.rm = TRUE)
+
+
+
+#-------------------------------------------------------------------------------
+# Section 5 - 56-species phylogenetic power analysis
+#-------------------------------------------------------------------------------
+tree$node.label <- NULL
+tree$edge.length[tree$edge.length < 1e-6] <- 1e-6
+
+# Standardise observed SVL
+svl_scaled <- as.numeric(scale(svl))
+
+# Obtain phylogenetic covariance matrix
+V <- vcv(tree)
+V <- V[tree$tip.label, tree$tip.label]
+
+# Scale covariance matrix so average tip variance = 1
+V <- V / mean(diag(V))
+
+# SIMULATION SETTINGS
+nsim <- 1000
+
+# Standardised effect sizes: change in trait (residual SD units)
+# per one SD increase in SVL
+effect_sizes <- c(0, 0.2, 0.4, 0.6, 0.8, 1.0)
+
+
+# FUNCTION TO ESTIMATE POWER
+run_power <- function(effect) {detected <- logical(nsim)
+  for(i in seq_len(nsim)) {
+    # Simulate phylogenetically structured residuals
+    residuals <- drop(t(chol(V)) %*% rnorm(length(svl)))
+    
+    # Generate trait with known relationship to SVL
+    trait <- effect * svl_scaled + residuals
+    
+    # Assemble simulated dataset
+    dat <- data.frame(Species = tree$tip.label,SVL = svl_scaled,Trait = trait)
+    
+    # Prepare comparative data
+    comp <- comparative.data(phy = tree,data = dat,
+      names.col = "Species",vcv = TRUE,warn.dropped = FALSE)
+    
+    # Fit PGLS
+    fit <- try(pgls(Trait ~ SVL,data = comp,lambda = "ML"),
+      silent = TRUE
+    )
+    
+    if(!inherits(fit, "try-error")) {
+      coef_table <- summary(fit)$coefficients
+      p <- coef_table["SVL", "Pr(>|t|)"]
+            detected[i] <- is.finite(p) && p < 0.05
+    }
+  }
+  
+  # Estimated statistical power
+  mean(detected)
+}
+
+
+# RUN POWER ANALYSIS
+power_results <- sapply(effect_sizes,run_power)
+
+power_df <- data.frame(EffectSize = effect_sizes,Power = round(power_results, 3))
+print(power_df)
+
+
 
 
