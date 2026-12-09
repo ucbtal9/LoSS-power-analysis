@@ -4,6 +4,7 @@ DATA for R code 'WP2 power analysis'
   baseline relationships for newly discovered miniaturised species added.
 - 'Study taxa.csv' - list of species being targeted, with the general field site(s) they are found in and how difficult
   they are to find.
+- 'Miniaturisati_categories.csv' - The different extents of miniaturisation in the form of snout-vent length, according to the terminology defined by Scherz et al., 2019 (doi.org/10.1371/journal.pone.0213314)
 
 RESULTS
 - 'Astley null relationships', plots of jumping, walking and swimming performance against body size with estimations of
