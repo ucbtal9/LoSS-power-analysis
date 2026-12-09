@@ -17,5 +17,11 @@ RESULTS
 - 'Site_loss_contingency_analysis.csv' - The combination of sites with the best balance of available species, PD, and
   difficulty was Seychelles, Andasibe, Marojejy and Montagne d'Ambre. These data are the results of a simulated sensitivity
   analysis where the loss in PD is calculated for the loss of each field site with and without replacement. This represents
-  a set of contingency plans in the case that a field site becomes unavailable. 
+  a set of contingency plans in the case that a field site becomes unavailable.
+
+  
+UPDATES
+December 2026 
+- Addition of the power analysis for detecting effect sizes in a phylogenetic generalised least-squares analysis across 56 species.
+- Addition of calculating the number of miniaturisation events in the full dataset and dataset containing only field study taxa (plus taxa with some published performance data) using a quick estimation of ML ancestral states (uncertainty to be integraed at a later date).
   
